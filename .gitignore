@@ -1,0 +1,25 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Секреты и данные
+.env
+data/
+backups/
+db.sqlite3
+
+# Django
+staticfiles/
+media/
+
+# Frontend (на будущее)
+node_modules/
+dist/
+
+# IDE и система
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
