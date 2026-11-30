@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Дачник — календарь работ</title>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/locales-all.global.min.js"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        background: #f5f7f5;
+        color: #222;
+      }
+      header {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 10px 16px;
+        background: #2e7d32;
+        color: #fff;
+        flex-wrap: wrap;
+      }
+      header h1 {
+        font-size: 20px;
+        margin: 0 auto 0 0;
+      }
+      header a,
+      header button {
+        background: #fff;
+        color: #2e7d32;
+        border: 0;
+        border-radius: 6px;
+        padding: 8px 12px;
+        font-size: 14px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      #calendar {
+        max-width: 1200px;
+        margin: 16px auto;
+        padding: 0 12px;
+      }
+      .legend {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+      .legend span {
+        margin-right: 14px;
+        white-space: nowrap;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 4px;
+      }
+      dialog {
+        border: 0;
+        border-radius: 10px;
+        padding: 20px;
+        width: min(560px, 94vw);
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.4);
+      }
+      dialog h2 {
+        margin-top: 0;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 14px;
+      }
+      td,
+      th {
+        border-bottom: 1px solid #ddd;
+        padding: 5px 6px;
+        text-align: left;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 16px;
+        flex-wrap: wrap;
+      }
+      .actions button,
+      .actions a {
+        padding: 8px 14px;
+        border-radius: 6px;
+        border: 1px solid #bbb;
+        background: #fff;
+        cursor: pointer;
+        text-decoration: none;
+        color: #222;
+        font-size: 14px;
+      }
+      .actions .ok {
+        background: #2e7d32;
+        color: #fff;
+        border-color: #2e7d32;
+      }
+      .muted {
+        color: #777;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>🌱 Дачник — календарь работ</h1>
+      <button id="btn-shop">🛒 Список покупок</button>
+      <a href="/admin/">Админка</a>
+      <a href="/api/docs">API</a>
+    </header>
+
+    <div id="calendar"></div>
+    <div class="legend">
+      <span><i class="dot" style="background: #1976d2"></i>запланировано</span>
+      <span
+        ><i class="dot" style="background: #ef6c00"></i>не хватает
+        препаратов</span
+      >
+      <span><i class="dot" style="background: #c62828"></i>просрочено</span>
+      <span><i class="dot" style="background: #4caf50"></i>выполнено</span>
+      <span><i class="dot" style="background: #9e9e9e"></i>пропущено</span>
+      <span class="muted">Запланированные работы можно перетаскивать.</span>
+    </div>
+
+    <dialog id="dlg-task"></dialog>
+    <dialog id="dlg-shop"></dialog>
+
+    <script>
+      const csrf = () =>
+        (
+          document.cookie.split("; ").find((r) => r.startsWith("csrftoken=")) ||
+          ""
+        ).split("=")[1] || "";
+
+      async function api(method, url, body) {
+        const r = await fetch(url, {
+          method,
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": csrf(),
+          },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        if (!r.ok) {
+          let msg = r.statusText;
+          try {
+            msg = (await r.json()).detail || msg;
+          } catch (e) {}
+          throw new Error(msg);
+        }
+        return r.json();
+      }
+
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      const pad = (n) => String(n).padStart(2, "0");
+      const ymd = (d) =>
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const ru = (iso) => (iso ? iso.split("-").reverse().join(".") : "");
+
+      const calendar = new FullCalendar.Calendar(
+        document.getElementById("calendar"),
+        {
+          locale: "ru",
+          firstDay: 1,
+          height: "auto",
+          editable: true,
+          initialView: innerWidth < 700 ? "listMonth" : "dayGridMonth",
+          headerToolbar: {
+            left: "prev,next today",
+            center: "title",
+            right: "dayGridMonth,dayGridWeek,listMonth",
+          },
+          events: {
+            url: "/api/tasks/calendar",
+            failure: () =>
+              alert("Не удалось загрузить работы. Войдите в админку заново."),
+          },
+          eventClick: (info) => {
+            info.jsEvent.preventDefault();
+            openTask(info.event.id);
+          },
+          eventDrop: onMove,
+          eventResize: onMove,
+        },
+      );
+      calendar.render();
+
+      async function onMove(info) {
+        const e = info.event;
+        let end = null;
+        if (e.end) {
+          // конец в FullCalendar исключающий
+          const d = new Date(e.end);
+          d.setDate(d.getDate() - 1);
+          end = ymd(d);
+        }
+        if (end === ymd(e.start)) end = null;
+        try {
+          await api("POST", `/api/tasks/${e.id}/move`, {
+            start: ymd(e.start),
+            end,
+          });
+        } catch (err) {
+          alert(err.message);
+          info.revert();
+        }
+      }
+
+      const list = (title, arr) =>
+        arr.length ? `<p><b>${title}:</b> ${arr.map(esc).join(", ")}</p>` : "";
+
+      async function openTask(id) {
+        const t = await api("GET", `/api/tasks/${id}`);
+        const dlg = document.getElementById("dlg-task");
+        const prep = t.preparations.length
+          ? `
+    <table><tr><th>Препарат</th><th>Дозировка</th><th>Расход</th><th>На складе</th></tr>
+    ${t.preparations
+      .map(
+        (p) => `<tr>
+      <td>${esc(p.name)}</td><td>${esc(p.dosage)}</td>
+      <td>${p.amount} ${esc(p.unit)}</td>
+      <td>${p.enough ? "✅" : "⚠️"} ${p.stock} ${esc(p.unit)}</td></tr>`,
+      )
+      .join("")}
+    </table>`
+          : '<p class="muted">Препараты не указаны</p>';
+        const planned = t.status === "planned";
+        dlg.innerHTML = `
+    <h2>${esc(t.title)}</h2>
+    <p>${esc(t.kind)} · <b>${esc(t.status_display)}</b><br>
+       ${ru(t.start)}${t.end ? " — " + ru(t.end) : ""}</p>
+    ${list("Культуры", t.crop_types)}${list("Растения", t.plants)}
+    ${list("Участки", t.plots)}${list("Вредители", t.pests)}${list("Болезни", t.diseases)}
+    ${prep}
+    ${t.harvest_safe_from ? `<p>Собирать урожай с: <b>${ru(t.harvest_safe_from)}</b></p>` : ""}
+    ${t.notes ? `<p>${esc(t.notes)}</p>` : ""}
+    ${
+      t.articles.length
+        ? `<p><b>База знаний:</b><br>${t.articles
+            .map(
+              (a) => `<a href="${a.url}" target="_blank">${esc(a.title)}</a>`,
+            )
+            .join("<br>")}</p>`
+        : ""
+    }
+    <div class="actions">
+      ${planned ? '<button class="ok" data-act="complete">✅ Выполнено</button>' : ""}
+      ${planned ? '<button data-act="skip">Пропустить</button>' : ""}
+      <a href="${t.admin_url}" target="_blank">Изменить</a>
+      <button data-act="close">Закрыть</button>
+    </div>`;
+        dlg.querySelectorAll("[data-act]").forEach(
+          (b) =>
+            (b.onclick = async () => {
+              const act = b.dataset.act;
+              if (act === "close") return dlg.close();
+              if (
+                act === "complete" &&
+                !confirm("Отметить выполненной и списать препараты со склада?")
+              )
+                return;
+              try {
+                await api("POST", `/api/tasks/${id}/${act}`);
+                dlg.close();
+                calendar.refetchEvents();
+              } catch (err) {
+                alert(err.message);
+              }
+            }),
+        );
+        dlg.showModal();
+      }
+
+      // Список покупок
+      const shop = document.getElementById("dlg-shop");
+      document.getElementById("btn-shop").onclick = () => {
+        const d = new Date();
+        d.setDate(d.getDate() + 30);
+        loadShop(ymd(d));
+        shop.showModal();
+      };
+
+      async function loadShop(until) {
+        const s = await api(
+          "GET",
+          `/api/inventory/shopping-list?until=${until}`,
+        );
+        shop.innerHTML = `
+    <h2>🛒 Список покупок</h2>
+    <p>Работы до: <input type="date" id="until" value="${s.until}"></p>
+    ${
+      s.items.length
+        ? `<table>
+      <tr><th>Препарат</th><th>Купить</th><th>Нужно к</th><th>≈ ₽</th></tr>
+      ${s.items
+        .map(
+          (i) => `<tr><td>${esc(i.name)}</td>
+        <td>${i.to_buy} ${esc(i.unit)}</td><td>${ru(i.needed_by)}</td>
+        <td>${i.cost ?? "—"}</td></tr>`,
+        )
+        .join("")}
+      </table>
+      <p><b>Итого: ${s.total_cost} ₽</b></p>
+      ${s.without_price.length ? `<p class="muted">Нет цены для: ${s.without_price.map(esc).join(", ")}</p>` : ""}`
+        : "<p>Всё необходимое есть в наличии ✅</p>"
+    }
+    <div class="actions"><button id="shop-close">Закрыть</button></div>`;
+        shop.querySelector("#until").onchange = (e) =>
+          e.target.value && loadShop(e.target.value);
+        shop.querySelector("#shop-close").onclick = () => shop.close();
+      }
+    </script>
+  </body>
+</html>
