@@ -12,3 +12,4 @@ def health(request):
 
 api.add_router("/tasks", "apps.tasks.api.router")
 api.add_router("/inventory", "apps.inventory.api.router")
+api.add_router("/knowledge", "apps.knowledge.api.router")
