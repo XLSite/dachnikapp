@@ -18,6 +18,8 @@ CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 # Application definition
 
 INSTALLED_APPS = [
+    "unfold",                  # обязательно ДО django.contrib.admin
+    "unfold.contrib.forms",
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -25,7 +27,16 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'config',
+    "apps.garden",
+    "apps.inventory",
+    "apps.tasks",
+    "apps.knowledge",
 ]
+
+UNFOLD = {
+    "SITE_TITLE": "Дачник",
+    "SITE_HEADER": "Дачник",
+}
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
