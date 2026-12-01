@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.tasks",
     "apps.knowledge",
+    "apps.notifications",
 ]
 
 UNFOLD = {
@@ -110,3 +111,32 @@ USE_X_FORWARDED_HOST = True
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+# ---------- Уведомления (только email) ----------
+from celery.schedules import crontab  # noqa: E402
+
+SITE_URL = env("SITE_URL", default="http://127.0.0.1:8000")
+
+# Локально письма печатаются в консоль. На сервере в .env задаётся smtp-бэкенд.
+EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_TIMEOUT = 20
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Дачник <noreply@dachnikapp.ru>")
+
+CELERY_BROKER_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_BEAT_SCHEDULE = {
+    "upcoming-tasks": {"task": "apps.notifications.tasks.remind_upcoming",
+                       "schedule": crontab(minute=0, hour="8,12,16")},
+    "overdue-tasks": {"task": "apps.notifications.tasks.remind_overdue",
+                      "schedule": crontab(minute=0, hour=19)},
+    "stock-shortage": {"task": "apps.notifications.tasks.check_shortage",
+                       "schedule": crontab(minute=0, hour=9, day_of_week="fri")},
+    "expiring-stock": {"task": "apps.notifications.tasks.check_expiring",
+                       "schedule": crontab(minute=0, hour=9, day_of_month=1)},
+}
