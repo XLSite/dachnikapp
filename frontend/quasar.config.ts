@@ -167,28 +167,11 @@ export default defineConfig((/* ctx */) => {
 
     // https://v2.quasar.dev/quasar-cli-vite/developing-pwa/configuring-pwa
     pwa: {
-      //workboxMode: "GenerateSW", // 'GenerateSW' or 'InjectManifest'
-      // swFilename: 'sw.js',
-      // manifestFilename: 'manifest.json',
-      // extendPWAManifestJson (json) {},
-      // useCredentialsForManifestTag: true,
-      // injectPWAMetaTags: false,
-      // extendPWACustomSWConf (rolldownConf) {},
-      // extendPWAGenerateSWOptions (cfg) {},
-      // extendPWAInjectManifestOptions (cfg) {},
-      // extendPWASwTsConfig (tsConfig) {}
-      workboxMode: "GenerateSW",
-      extendGenerateSWOptions(cfg) {
-        // service worker не должен подменять админку и API страницей приложения
-        cfg.navigateFallbackDenylist = [
-          /^\/api\//,
-          /^\/admin\//,
-          /^\/static\//,
-          /^\/media\//,
-        ];
+      workboxMode: "InjectManifest",
+      injectManifestOptions: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
       },
     },
-
     // https://v2.quasar.dev/quasar-cli-vite/developing-cordova-apps/configuring-cordova
     cordova: {},
 
