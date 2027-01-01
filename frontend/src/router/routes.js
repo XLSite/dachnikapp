@@ -18,6 +18,11 @@ const routes = [
         path: "knowledge/:id",
         component: () => import("../pages/ArticlePage.vue"),
       },
+      { path: "garden", component: () => import("../pages/GardenPage.vue") },
+      {
+        path: "inventory/:id",
+        component: () => import("../pages/PreparationPage.vue"),
+      },
     ],
   },
   { path: "/:catchAll(.*)*", redirect: "/" },

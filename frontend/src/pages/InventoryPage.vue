@@ -18,7 +18,7 @@
         v-for="p in filtered"
         :key="p.id"
         clickable
-        @click="openAdd(p.id)"
+        :to="`/inventory/${p.id}`"
       >
         <q-item-section>
           <q-item-label>{{ p.name }}</q-item-label>
@@ -36,6 +36,9 @@
           <q-item-label caption v-if="p.min_stock"
             >мин. {{ p.min_stock }}</q-item-label
           >
+        </q-item-section>
+        <q-item-section side>
+          <q-btn round flat dense icon="add" @click.stop="openAdd(p.id)" />
         </q-item-section>
       </q-item>
     </q-list>

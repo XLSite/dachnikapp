@@ -6,6 +6,7 @@ from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from ninja import Router, Schema
 from ninja.errors import HttpError
+from django.urls import reverse
 
 from apps.tasks.models import Task, TaskPreparation
 from .models import Preparation, StockMovement
@@ -118,3 +119,33 @@ def add_movement(request, data: MovementIn):
         shop=data.shop.strip(), comment=data.comment.strip())
     stock = Preparation.objects.with_stock().get(pk=prep.pk).stock
     return 201, {"id": m.pk, "stock": float(stock)}
+
+@router.get("/preparations/{prep_id}", response=dict, summary="Карточка препарата")
+def preparation_detail(request, prep_id: int):
+    p = get_object_or_404(
+        Preparation.objects.with_stock().prefetch_related("crop_types", "pests", "diseases"),
+        pk=prep_id)
+    prices = _unit_prices()
+    movements = p.movements.select_related("task").order_by("-date", "-id")[:10]
+    return {
+        "id": p.pk, "name": p.name, "kind": p.get_kind_display(),
+        "manufacturer": p.manufacturer, "active_substance": p.active_substance,
+        "unit": p.unit, "description": p.description, "usage": p.usage,
+        "waiting_days": p.waiting_days, "hazard_class": p.hazard_class,
+        "image": p.image.url if p.image else None,
+        "stock": float(p.stock), "min_stock": float(p.min_stock),
+        "is_low": p.stock < p.min_stock,
+        "unit_price": round(float(prices[p.pk]), 2) if p.pk in prices else None,
+        "crop_types": [c.name for c in p.crop_types.all()],
+        "pests": [x.name for x in p.pests.all()],
+        "diseases": [x.name for x in p.diseases.all()],
+        "movements": [{
+            "date": m.date.isoformat(), "type": m.get_type_display(),
+            "quantity": float(m.quantity),
+            "price": float(m.price) if m.price is not None else None,
+            "shop": m.shop,
+            "expires_at": m.expires_at.isoformat() if m.expires_at else None,
+            "task": m.task.title if m.task else None,
+        } for m in movements],
+        "admin_url": reverse("admin:inventory_preparation_change", args=[p.pk]),
+    }

@@ -1,0 +1,219 @@
+<template>
+  <q-page padding>
+    <div class="text-h6 q-mb-sm">Сад</div>
+
+    <q-tabs
+      v-model="tab"
+      dense
+      active-color="green-8"
+      indicator-color="green-8"
+      no-caps
+      align="left"
+      class="q-mb-sm"
+    >
+      <q-tab name="plants" label="Растения" />
+      <q-tab name="plots" label="Участки" />
+      <q-tab name="crops" label="Культуры" />
+      <q-tab name="pests" label="Вредители" />
+      <q-tab name="diseases" label="Болезни" />
+    </q-tabs>
+
+    <q-input
+      v-model="filter"
+      dense
+      outlined
+      clearable
+      placeholder="Поиск"
+      class="q-mb-sm"
+    >
+      <template #prepend><q-icon name="search" /></template>
+    </q-input>
+
+    <div v-if="loading" class="row justify-center q-pa-lg">
+      <q-spinner color="green-8" size="2em" />
+    </div>
+
+    <!-- Растения -->
+    <q-list v-else-if="tab === 'plants'" bordered separator>
+      <q-item v-for="p in filtered" :key="p.id">
+        <q-item-section avatar v-if="p.photo">
+          <q-img
+            :src="p.photo"
+            style="width: 48px; height: 48px; border-radius: 8px"
+            fit="cover"
+          />
+        </q-item-section>
+        <q-item-section>
+          <q-item-label
+            >{{ p.crop
+            }}<span v-if="p.variety"> «{{ p.variety }}»</span></q-item-label
+          >
+          <q-item-label caption>
+            <span v-if="p.plot">{{ p.plot }} · </span>{{ p.quantity }} шт.
+            <span v-if="p.planted_at"> · посажено {{ ru(p.planted_at) }}</span>
+            · {{ p.status_display }}
+          </q-item-label>
+          <q-item-label caption v-if="p.notes" style="white-space: pre-line">{{
+            p.notes
+          }}</q-item-label>
+        </q-item-section>
+      </q-item>
+      <q-item v-if="!filtered.length"
+        ><q-item-section>Пока пусто</q-item-section></q-item
+      >
+    </q-list>
+
+    <!-- Участки -->
+    <q-list v-else-if="tab === 'plots'" bordered separator>
+      <q-item v-for="p in filtered" :key="p.id">
+        <q-item-section>
+          <q-item-label>{{ p.name }}</q-item-label>
+          <q-item-label caption v-if="p.description">{{
+            p.description
+          }}</q-item-label>
+        </q-item-section>
+        <q-item-section side>
+          <q-badge color="green-2" text-color="green-10"
+            >{{ p.plants_count }} раст.</q-badge
+          >
+        </q-item-section>
+      </q-item>
+      <q-item v-if="!filtered.length"
+        ><q-item-section>Пока пусто</q-item-section></q-item
+      >
+    </q-list>
+
+    <!-- Культуры -->
+    <q-list v-else-if="tab === 'crops'" bordered separator>
+      <q-item v-for="c in filtered" :key="c.id">
+        <q-item-section avatar v-if="c.image">
+          <q-img
+            :src="c.image"
+            style="width: 48px; height: 48px; border-radius: 8px"
+            fit="cover"
+          />
+        </q-item-section>
+        <q-item-section>
+          <q-item-label>{{ c.name }}</q-item-label>
+          <q-item-label caption
+            >{{ c.category }} · растений: {{ c.plants_count }}</q-item-label
+          >
+          <q-item-label caption v-if="c.description">{{
+            c.description
+          }}</q-item-label>
+          <div class="q-mt-xs" v-if="c.pests.length || c.diseases.length">
+            <q-chip
+              v-for="x in c.pests"
+              :key="'p' + x"
+              dense
+              size="sm"
+              color="orange-1"
+              text-color="orange-9"
+              >🐛 {{ x }}</q-chip
+            >
+            <q-chip
+              v-for="x in c.diseases"
+              :key="'d' + x"
+              dense
+              size="sm"
+              color="red-1"
+              text-color="red-9"
+              >🦠 {{ x }}</q-chip
+            >
+          </div>
+        </q-item-section>
+      </q-item>
+      <q-item v-if="!filtered.length"
+        ><q-item-section>Пока пусто</q-item-section></q-item
+      >
+    </q-list>
+
+    <!-- Вредители и болезни -->
+    <q-list v-else bordered separator>
+      <q-expansion-item
+        v-for="x in filtered"
+        :key="x.id"
+        :label="x.name"
+        :caption="x.latin_name || x.kind || ''"
+        expand-separator
+      >
+        <q-card flat>
+          <q-card-section class="q-pt-none">
+            <q-img
+              v-if="x.image"
+              :src="x.image"
+              style="max-height: 180px; border-radius: 8px"
+              fit="contain"
+              class="q-mb-sm"
+            />
+            <div v-if="x.description" style="white-space: pre-line">
+              {{ x.description }}
+            </div>
+            <div v-if="x.symptoms" class="q-mt-sm">
+              <b>Признаки:</b>
+              <div style="white-space: pre-line">{{ x.symptoms }}</div>
+            </div>
+            <div v-if="x.control_methods" class="q-mt-sm">
+              <b>Меры борьбы:</b>
+              <div style="white-space: pre-line">{{ x.control_methods }}</div>
+            </div>
+            <div v-if="x.crop_types.length" class="q-mt-sm">
+              <q-chip
+                v-for="c in x.crop_types"
+                :key="c"
+                dense
+                size="sm"
+                color="green-1"
+                text-color="green-10"
+                >{{ c }}</q-chip
+              >
+            </div>
+          </q-card-section>
+        </q-card>
+      </q-expansion-item>
+      <q-item v-if="!filtered.length"
+        ><q-item-section>Пока пусто</q-item-section></q-item
+      >
+    </q-list>
+  </q-page>
+</template>
+
+<script setup>
+import { computed, ref, watch } from "vue";
+import { useQuasar } from "quasar";
+import { api, errText } from "../api";
+import { ru } from "../utils";
+
+const $q = useQuasar();
+const tab = ref("plants");
+const filter = ref("");
+const loading = ref(false);
+const data = ref({
+  plants: null,
+  plots: null,
+  crops: null,
+  pests: null,
+  diseases: null,
+});
+
+const list = computed(() => data.value[tab.value] || []);
+const filtered = computed(() => {
+  const q = filter.value.trim().toLowerCase();
+  if (!q) return list.value;
+  return list.value.filter((x) => JSON.stringify(x).toLowerCase().includes(q));
+});
+
+async function load(name) {
+  if (data.value[name]) return;
+  loading.value = true;
+  try {
+    data.value[name] = (await api.get(`/garden/${name}`)).data;
+  } catch (e) {
+    $q.notify({ type: "negative", message: errText(e) });
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(tab, (name) => load(name), { immediate: true });
+</script>

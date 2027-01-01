@@ -15,6 +15,7 @@
       <q-tabs active-color="green-8" indicator-color="green-8" no-caps>
         <q-route-tab to="/" exact icon="event" label="Календарь" />
         <q-route-tab to="/inventory" icon="inventory_2" label="Склад" />
+        <q-route-tab to="/garden" icon="yard" label="Сад" />
         <q-route-tab to="/knowledge" icon="menu_book" label="Знания" />
       </q-tabs>
     </q-footer>

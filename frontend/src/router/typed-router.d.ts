@@ -68,6 +68,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/GardenPage': RouteRecordInfo<
+      '/GardenPage',
+      '/GardenPage',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/InventoryPage': RouteRecordInfo<
       '/InventoryPage',
       '/InventoryPage',
@@ -85,6 +92,13 @@ declare module 'vue-router/auto-routes' {
     '/LoginPage': RouteRecordInfo<
       '/LoginPage',
       '/LoginPage',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/PreparationPage': RouteRecordInfo<
+      '/PreparationPage',
+      '/PreparationPage',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -142,6 +156,14 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
+    'src/pages/GardenPage.vue': {
+      routes:
+        | '/GardenPage'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
     'src/pages/InventoryPage.vue': {
       routes:
         | '/InventoryPage'
@@ -161,6 +183,14 @@ declare module 'vue-router/auto-routes' {
     'src/pages/LoginPage.vue': {
       routes:
         | '/LoginPage'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/PreparationPage.vue': {
+      routes:
+        | '/PreparationPage'
       views:
         | never
       pathParamNames:
