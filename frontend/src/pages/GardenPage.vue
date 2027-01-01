@@ -33,35 +33,41 @@
       <q-spinner color="green-8" size="2em" />
     </div>
 
-    <!-- Растения -->
-    <q-list v-else-if="tab === 'plants'" bordered separator>
-      <q-item v-for="p in filtered" :key="p.id">
-        <q-item-section avatar v-if="p.photo">
-          <q-img
-            :src="p.photo"
-            style="width: 48px; height: 48px; border-radius: 8px"
-            fit="cover"
-          />
-        </q-item-section>
-        <q-item-section>
-          <q-item-label
-            >{{ p.crop
-            }}<span v-if="p.variety"> «{{ p.variety }}»</span></q-item-label
-          >
-          <q-item-label caption>
-            <span v-if="p.plot">{{ p.plot }} · </span>{{ p.quantity }} шт.
-            <span v-if="p.planted_at"> · посажено {{ ru(p.planted_at) }}</span>
-            · {{ p.status_display }}
-          </q-item-label>
-          <q-item-label caption v-if="p.notes" style="white-space: pre-line">{{
-            p.notes
-          }}</q-item-label>
-        </q-item-section>
-      </q-item>
-      <q-item v-if="!filtered.length"
-        ><q-item-section>Пока пусто</q-item-section></q-item
-      >
-    </q-list>
+    <!-- Растения: таблица с сортировкой -->
+    <q-markup-table v-else-if="tab === 'plants'" flat bordered dense wrap-cells>
+      <thead>
+        <tr>
+          <th class="text-left cursor-pointer" @click="sortBy('plot')">
+            Участок <q-icon :name="sortIcon('plot')" size="16px" />
+          </th>
+          <th class="text-left cursor-pointer" @click="sortBy('crop')">
+            Вид культуры <q-icon :name="sortIcon('crop')" size="16px" />
+          </th>
+          <th class="text-left cursor-pointer" @click="sortBy('variety')">
+            Сорт <q-icon :name="sortIcon('variety')" size="16px" />
+          </th>
+          <th class="text-left cursor-pointer" @click="sortBy('planted_at')">
+            Дата посадки <q-icon :name="sortIcon('planted_at')" size="16px" />
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="p in filtered"
+          :key="p.id"
+          class="cursor-pointer"
+          @click="openPlant(p.id)"
+        >
+          <td>{{ p.plot || "—" }}</td>
+          <td>{{ p.crop }}</td>
+          <td>{{ p.variety || "—" }}</td>
+          <td>{{ ru(p.planted_at) || "—" }}</td>
+        </tr>
+        <tr v-if="!filtered.length">
+          <td colspan="4" class="text-center text-grey">Пока пусто</td>
+        </tr>
+      </tbody>
+    </q-markup-table>
 
     <!-- Участки -->
     <q-list v-else-if="tab === 'plots'" bordered separator>
@@ -180,11 +186,13 @@
 
 <script setup>
 import { computed, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { useQuasar } from "quasar";
 import { api, errText } from "../api";
 import { ru } from "../utils";
 
 const $q = useQuasar();
+const router = useRouter();
 const tab = ref("plants");
 const filter = ref("");
 const loading = ref(false);
@@ -196,12 +204,45 @@ const data = ref({
   diseases: null,
 });
 
-const list = computed(() => data.value[tab.value] || []);
+// Сортировка таблицы растений
+const sortKey = ref("crop");
+const sortDir = ref("asc");
+
+function sortBy(key) {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === "asc" ? "desc" : "asc";
+  } else {
+    sortKey.value = key;
+    sortDir.value = "asc";
+  }
+}
+
+function sortIcon(key) {
+  if (sortKey.value !== key) return "unfold_more";
+  return sortDir.value === "asc" ? "arrow_upward" : "arrow_downward";
+}
+
 const filtered = computed(() => {
+  let items = data.value[tab.value] || [];
   const q = filter.value.trim().toLowerCase();
-  if (!q) return list.value;
-  return list.value.filter((x) => JSON.stringify(x).toLowerCase().includes(q));
+  if (q)
+    items = items.filter((x) => JSON.stringify(x).toLowerCase().includes(q));
+
+  if (tab.value === "plants") {
+    const k = sortKey.value;
+    const dir = sortDir.value === "asc" ? 1 : -1;
+    items = [...items].sort((a, b) => {
+      const va = (a[k] ?? "").toString().toLowerCase();
+      const vb = (b[k] ?? "").toString().toLowerCase();
+      return va.localeCompare(vb, "ru") * dir;
+    });
+  }
+  return items;
 });
+
+function openPlant(id) {
+  router.push(`/garden/plants/${id}`);
+}
 
 async function load(name) {
   if (data.value[name]) return;

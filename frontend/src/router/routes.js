@@ -23,6 +23,10 @@ const routes = [
         path: "inventory/:id",
         component: () => import("../pages/PreparationPage.vue"),
       },
+      {
+        path: "garden/plants/:id",
+        component: () => import("../pages/PlantPage.vue"),
+      },
     ],
   },
   { path: "/:catchAll(.*)*", redirect: "/" },

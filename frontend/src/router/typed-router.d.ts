@@ -96,6 +96,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/PlantPage': RouteRecordInfo<
+      '/PlantPage',
+      '/PlantPage',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/PreparationPage': RouteRecordInfo<
       '/PreparationPage',
       '/PreparationPage',
@@ -183,6 +190,14 @@ declare module 'vue-router/auto-routes' {
     'src/pages/LoginPage.vue': {
       routes:
         | '/LoginPage'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/PlantPage.vue': {
+      routes:
+        | '/PlantPage'
       views:
         | never
       pathParamNames:

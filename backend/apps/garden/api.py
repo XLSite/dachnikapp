@@ -1,5 +1,6 @@
 from django.db.models import Count
 from django.urls import reverse
+from django.shortcuts import get_object_or_404
 from ninja import Router
 
 from .models import CropType, Disease, Pest, Plant, Plot
@@ -83,3 +84,26 @@ def diseases(request):
         "crop_types": [c.name for c in d.crop_types.all()],
         "admin_url": _admin_url(d),
     } for d in qs]
+
+@router.get("/plants/{plant_id}", response=dict, summary="Растение")
+def plant_detail(request, plant_id: int):
+    p = get_object_or_404(Plant.objects.select_related("crop_type", "plot"), pk=plant_id)
+    crop = p.crop_type
+    return {
+        "id": p.pk,
+        "crop": crop.name,
+        "crop_category": crop.get_category_display(),
+        "crop_description": crop.description,
+        "variety": p.variety,
+        "plot": p.plot.name if p.plot else None,
+        "plot_description": p.plot.description if p.plot else "",
+        "quantity": p.quantity,
+        "planted_at": p.planted_at.isoformat() if p.planted_at else None,
+        "status": p.status,
+        "status_display": p.get_status_display(),
+        "photo": p.photo.url if p.photo else None,
+        "notes": p.notes,
+        "pests": [x.name for x in crop.pests.all()],
+        "diseases": [x.name for x in crop.diseases.all()],
+        "admin_url": _admin_url(p),
+    }
