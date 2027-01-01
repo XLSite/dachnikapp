@@ -3,7 +3,8 @@ from decimal import Decimal
 
 from django.db.models import Count, Min, Sum
 from django.utils import timezone
-from ninja import Router
+from django.shortcuts import get_object_or_404
+from ninja import Router, Schema
 from ninja.errors import HttpError
 
 from apps.tasks.models import Task, TaskPreparation
@@ -89,3 +90,31 @@ def shopping_list(request, until: date | None = None):
         "total_cost": round(sum(r["cost"] or 0 for r in items), 2),
         "without_price": [r["name"] for r in items if r["cost"] is None],
     }
+
+class MovementIn(Schema):
+    preparation_id: int
+    type: str = "in"                 # in | out | adjust
+    quantity: Decimal
+    price: Decimal | None = None     # за всё количество
+    on_date: date | None = None
+    expires_at: date | None = None
+    shop: str = ""
+    comment: str = ""
+
+
+@router.post("/movements", response={201: dict}, summary="Приход, расход или корректировка")
+def add_movement(request, data: MovementIn):
+    prep = get_object_or_404(Preparation, pk=data.preparation_id)
+    if data.type not in StockMovement.Type.values:
+        raise HttpError(400, "Неизвестный тип операции")
+    if data.type == StockMovement.Type.ADJUST:
+        if data.quantity == 0:
+            raise HttpError(400, "Корректировка не может быть нулевой")
+    elif data.quantity <= 0:
+        raise HttpError(400, "Количество должно быть больше нуля")
+    m = StockMovement.objects.create(
+        preparation=prep, type=data.type, quantity=data.quantity, price=data.price,
+        date=data.on_date or timezone.localdate(), expires_at=data.expires_at,
+        shop=data.shop.strip(), comment=data.comment.strip())
+    stock = Preparation.objects.with_stock().get(pk=prep.pk).stock
+    return 201, {"id": m.pk, "stock": float(stock)}

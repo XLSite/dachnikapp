@@ -1,8 +1,11 @@
-from ninja import NinjaAPI
 from ninja.security import django_auth
+from ninja_extra import NinjaExtraAPI
+from ninja_jwt.authentication import JWTAuth
+from ninja_jwt.controller import NinjaJWTDefaultController
 
-# По умолчанию все эндпоинты требуют входа (сессия Django)
-api = NinjaAPI(title="Dachnik API", version="0.2", auth=django_auth)
+# Принимаются оба способа: сессия (админка, страница календаря) и JWT (Quasar, мобильное приложение)
+api = NinjaExtraAPI(title="Dachnik API", version="0.4", auth=[django_auth, JWTAuth()])
+api.register_controllers(NinjaJWTDefaultController)   # /api/token/pair, /refresh, /verify
 
 
 @api.get("/health", auth=None, tags=["Служебное"])

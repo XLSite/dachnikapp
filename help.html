@@ -1,0 +1,459 @@
+<h1>Этап 3: напоминания (Celery + Telegram-бот + email)</h1>
+Эта инструкция добавляет приложение notifications. Миграции создаёт
+makemigrations. Новый пакет один: requests.<br />
+<strong>Что будет работать</strong><br />
+НапоминаниеКогдаЧто приходитПредстоящие работыВ 8:00, 12:00 и 16:00 (повторы
+нужны на случай сбоя, дублей не будет)Сводка работ за N дней до начала (поле
+&laquo;Напомнить за&raquo;) и в день начала, с отметкой о нехватке препаратов и
+кнопками &laquo;✅ Выполнено&raquo;<br />
+Просроченные работыКаждый день в 19:00Работы, срок которых прошёл за последние
+14 дней, с кнопками &laquo;Выполнено&raquo; и &laquo;Пропустить&raquo;<br />
+Нехватка препаратовПо пятницам в 9:00Список покупок на 14 дней с суммой<br />
+Срок годности1-го числа в 9:00Препараты в наличии, у которых последняя партия
+истекает в ближайшие 30 дней<br />
+Telegram-бот понимает команды /today, /week, /shopping. Кнопки
+&laquo;Выполнено&raquo; и &laquo;Пропустить&raquo; работают так же, как в
+календаре, и &laquo;Выполнено&raquo; списывает препараты со склада.<br />
+Решения, которые стоит знать:<br />
+Один получатель. Как и вся система сейчас, уведомления рассчитаны на одного
+пользователя. Чат привязывается кодом из админки, и бот отвечает только этому
+чату.<br />
+Без aiogram. Бот работает на requests и long polling, так проще и надёжнее для
+одной команды. Отдельного вебхука и открытых портов не нужно.<br />
+Защита от дублей. Таблица SentNotification хранит отправленное. Запись делается
+только после успешной отправки, поэтому при сбое Telegram повтор в следующее
+окно пройдёт сам.<br />
+Время. Расписание считается по Europe/Moscow из настроек.<br />
+<h2>Шаг 1. Зависимости и каркас</h2>
+В backend/requirements.txt добавьте:<br />
+requests&gt;=2.32<br />
+powershell<br />
+cd D:\DJDacha\backend pip install -r requirements.txt mkdir apps/notifications
+python manage.py startapp notifications apps/notifications mkdir
+apps/notifications/management/commands New-Item
+apps/notifications/management/__init__.py -ItemType File New-Item
+apps/notifications/management/commands/__init__.py -ItemType File<br />
+<h2>Шаг 2. Настройки</h2>
+config/settings.py<br />
+В INSTALLED_APPS добавьте строку &quot;apps.notifications&quot;,. В конец файла
+добавьте блок:<br />
+python<br />
+# ---------- Уведомления ---------- from celery.schedules import crontab # noqa:
+E402 TELEGRAM_BOT_TOKEN = env(&quot;TELEGRAM_BOT_TOKEN&quot;,
+default=&quot;&quot;) TELEGRAM_BOT_USERNAME =
+env(&quot;TELEGRAM_BOT_USERNAME&quot;, default=&quot;&quot;) TELEGRAM_PROXY =
+env(&quot;TELEGRAM_PROXY&quot;, default=&quot;&quot;) # например
+socks5://host:1080, если Telegram недоступен EMAIL_BACKEND =
+env(&quot;EMAIL_BACKEND&quot;,
+default=&quot;django.core.mail.backends.console.EmailBackend&quot;) EMAIL_HOST =
+env(&quot;EMAIL_HOST&quot;, default=&quot;&quot;) EMAIL_PORT =
+env.int(&quot;EMAIL_PORT&quot;, default=587) EMAIL_HOST_USER =
+env(&quot;EMAIL_HOST_USER&quot;, default=&quot;&quot;) EMAIL_HOST_PASSWORD =
+env(&quot;EMAIL_HOST_PASSWORD&quot;, default=&quot;&quot;) EMAIL_USE_TLS =
+env.bool(&quot;EMAIL_USE_TLS&quot;, default=True) DEFAULT_FROM_EMAIL =
+env(&quot;DEFAULT_FROM_EMAIL&quot;, default=&quot;Дачник
+&lt;noreply@dachnikapp.ru&gt;&quot;) CELERY_BROKER_URL =
+env(&quot;REDIS_URL&quot;, default=&quot;redis://localhost:6379/0&quot;)
+CELERY_TIMEZONE = TIME_ZONE CELERY_TASK_IGNORE_RESULT = True
+CELERY_BEAT_SCHEDULE = { &quot;upcoming-tasks&quot;: {&quot;task&quot;:
+&quot;apps.notifications.tasks.remind_upcoming&quot;, &quot;schedule&quot;:
+crontab(minute=0, hour=&quot;8,12,16&quot;)}, &quot;overdue-tasks&quot;:
+{&quot;task&quot;: &quot;apps.notifications.tasks.remind_overdue&quot;,
+&quot;schedule&quot;: crontab(minute=0, hour=19)}, &quot;stock-shortage&quot;:
+{&quot;task&quot;: &quot;apps.notifications.tasks.check_shortage&quot;,
+&quot;schedule&quot;: crontab(minute=0, hour=9, day_of_week=&quot;fri&quot;)},
+&quot;expiring-stock&quot;: {&quot;task&quot;:
+&quot;apps.notifications.tasks.check_expiring&quot;, &quot;schedule&quot;:
+crontab(minute=0, hour=9, day_of_month=1)}, }<br />
+config/celery.py (новый файл)<br />
+python<br />
+import os from celery import Celery
+os.environ.setdefault(&quot;DJANGO_SETTINGS_MODULE&quot;,
+&quot;config.settings&quot;) app = Celery(&quot;config&quot;)
+app.config_from_object(&quot;django.conf:settings&quot;,
+namespace=&quot;CELERY&quot;) app.autodiscover_tasks()<br />
+config/init.py<br />
+python<br />
+from .celery import app as celery_app __all__ = (&quot;celery_app&quot;,)<br />
+<h2>Шаг 3. Код приложения</h2>
+apps/notifications/apps.py<br />
+python<br />
+from django.apps import AppConfig class NotificationsConfig(AppConfig):
+default_auto_field = &quot;django.db.models.BigAutoField&quot; name =
+&quot;apps.notifications&quot; verbose_name = &quot;Уведомления&quot;<br />
+apps/notifications/models.py<br />
+python<br />
+import secrets from django.db import models def _new_code() -&gt; str: return
+secrets.token_urlsafe(9) class NotificationSettings(models.Model):
+&quot;&quot;&quot;Единственная запись с настройками
+уведомлений&quot;&quot;&quot; telegram_enabled =
+models.BooleanField(&quot;Telegram включён&quot;, default=True) telegram_chat_id
+= models.BigIntegerField(&quot;Telegram chat id&quot;, null=True, blank=True)
+link_code = models.CharField(&quot;Код привязки&quot;, max_length=32,
+default=_new_code) email_enabled = models.BooleanField(&quot;Email
+включён&quot;, default=False) email = models.EmailField(&quot;Email&quot;,
+blank=True) shortage_horizon_days = models.PositiveSmallIntegerField(
+&quot;Горизонт списка покупок, дней&quot;, default=14) class Meta: verbose_name
+= &quot;Настройки уведомлений&quot; verbose_name_plural = &quot;Настройки
+уведомлений&quot; def __str__(self): return &quot;Настройки уведомлений&quot;
+@classmethod def get(cls) -&gt; &quot;NotificationSettings&quot;: return
+cls.objects.get_or_create(pk=1)[0] class SentNotification(models.Model):
+&quot;&quot;&quot;Что уже отправлено: защита от повторных
+сообщений&quot;&quot;&quot; kind = models.CharField(&quot;Тип&quot;,
+max_length=30) object_id = models.PositiveIntegerField(&quot;Объект&quot;,
+default=0) date = models.DateField(&quot;Дата&quot;) created_at =
+models.DateTimeField(&quot;Отправлено&quot;, auto_now_add=True) class Meta:
+verbose_name = &quot;Отправленное уведомление&quot; verbose_name_plural =
+&quot;Отправленные уведомления&quot; ordering = [&quot;-created_at&quot;]
+constraints = [models.UniqueConstraint(fields=[&quot;kind&quot;,
+&quot;object_id&quot;, &quot;date&quot;],
+name=&quot;unique_sent_notification&quot;)] def __str__(self): return
+f&quot;{self.kind} #{self.object_id} {self.date}&quot;<br />
+apps/notifications/channels.py<br />
+python<br />
+import html import logging import requests from django.conf import settings from
+django.core.mail import send_mail from django.utils.html import strip_tags from
+.models import NotificationSettings log = logging.getLogger(__name__) # кнопки:
+список рядов, ряд = список (подпись, callback_data) Buttons =
+list[list[tuple[str, str]]] def tg_call(method: str, **params):
+&quot;&quot;&quot;Вызов Telegram Bot API. Возвращает поле
+result&quot;&quot;&quot; token = settings.TELEGRAM_BOT_TOKEN if not token: raise
+RuntimeError(&quot;TELEGRAM_BOT_TOKEN не задан&quot;) params = {k: v for k, v in
+params.items() if v is not None} proxy = settings.TELEGRAM_PROXY resp =
+requests.post( f&quot;https://api.telegram.org/bot{token}/{method}&quot;,
+json=params, proxies={&quot;https&quot;: proxy} if proxy else None,
+timeout=int(params.get(&quot;timeout&quot;, 0)) + 15) data = resp.json() if not
+data.get(&quot;ok&quot;): raise RuntimeError(f&quot;Telegram {method}:
+{data.get(&#39;description&#39;)}&quot;) return data[&quot;result&quot;] def
+send_telegram(chat_id: int, text: str, buttons: Buttons | None = None): params =
+{&quot;chat_id&quot;: chat_id, &quot;text&quot;: text[:4000],
+&quot;parse_mode&quot;: &quot;HTML&quot;, &quot;disable_web_page_preview&quot;:
+True} if buttons: params[&quot;reply_markup&quot;] =
+{&quot;inline_keyboard&quot;: [ [{&quot;text&quot;: label[:60],
+&quot;callback_data&quot;: data} for label, data in row] for row in buttons]}
+return tg_call(&quot;sendMessage&quot;, **params) def notify(text: str, buttons:
+Buttons | None = None, subject: str = &quot;Дачник&quot;) -&gt; bool:
+&quot;&quot;&quot;Рассылает сообщение по включённым каналам. True, если дошло
+хотя бы по одному. Текст в формате Telegram HTML (&lt;b&gt;,
+&lt;i&gt;).&quot;&quot;&quot; cfg = NotificationSettings.get() delivered = False
+if cfg.telegram_enabled and cfg.telegram_chat_id and
+settings.TELEGRAM_BOT_TOKEN: try: send_telegram(cfg.telegram_chat_id, text,
+buttons) delivered = True except Exception: log.exception(&quot;Не удалось
+отправить в Telegram&quot;) if cfg.email_enabled and cfg.email: try:
+send_mail(subject, html.unescape(strip_tags(text)), settings.DEFAULT_FROM_EMAIL,
+[cfg.email]) delivered = True except Exception: log.exception(&quot;Не удалось
+отправить email&quot;) return delivered<br />
+apps/notifications/tasks.py<br />
+python<br />
+from datetime import timedelta from html import escape as esc from celery import
+shared_task from django.db.models import Q from django.utils import timezone
+from apps.inventory.api import _demand from apps.inventory.models import
+Preparation, StockMovement from apps.tasks.api import _missing, _stock_map from
+apps.tasks.models import Task from .channels import notify from .models import
+NotificationSettings, SentNotification def _unsent(kind: str, ids: list[int],
+day) -&gt; set[int]: done = set(SentNotification.objects.filter(kind=kind,
+date=day, object_id__in=ids) .values_list(&quot;object_id&quot;, flat=True))
+return set(ids) - done def _mark(kind: str, ids, day):
+SentNotification.objects.bulk_create( [SentNotification(kind=kind, object_id=i,
+date=day) for i in ids], ignore_conflicts=True) def _planned(): return
+(Task.objects.filter(status=Task.Status.PLANNED)
+.prefetch_related(&quot;taskpreparation_set__preparation&quot;)) def _when(task:
+Task, today) -&gt; str: days = (task.start - today).days return
+&quot;сегодня&quot; if days == 0 else &quot;завтра&quot; if days == 1 else
+f&quot;через {days} дн.&quot; def _short(title: str, n: int = 28) -&gt; str:
+return title if len(title) &lt;= n else title[:n - 1] + &quot;&hellip;&quot;
+@shared_task def remind_upcoming() -&gt; int: today = timezone.localdate()
+candidates = [ t for t in _planned().filter(start__gte=today, start__lte=today +
+timedelta(days=30)) if today in (t.start - timedelta(days=t.remind_days_before),
+t.start)] fresh = _unsent(&quot;upcoming&quot;, [t.pk for t in candidates],
+today) tasks = [t for t in candidates if t.pk in fresh] if not tasks: return 0
+stock = _stock_map() lines, buttons = [&quot;🌱 &lt;b&gt;Предстоящие
+работы&lt;/b&gt;&quot;], [] for t in tasks: lines.append(f&quot;\n&bull;
+&lt;b&gt;{t.start:%d.%m}&lt;/b&gt; ({_when(t, today)}) &mdash;
+{esc(t.title)}&quot;) missing = _missing(t, stock) if missing:
+lines.append(f&quot; ⚠️ не хватает: {esc(&#39;, &#39;.join(missing))}&quot;)
+buttons.append([(f&quot;✅ Выполнено: {_short(t.title)}&quot;,
+f&quot;done:{t.pk}&quot;)]) if notify(&quot;\n&quot;.join(lines), buttons,
+subject=&quot;Дачник: предстоящие работы&quot;): _mark(&quot;upcoming&quot;,
+fresh, today) return len(tasks) return 0 @shared_task def remind_overdue() -&gt;
+int: today = timezone.localdate() since = today - timedelta(days=14) tasks =
+list(_planned().filter( Q(end__lt=today, end__gte=since) | Q(end__isnull=True,
+start__lt=today, start__gte=since) ).order_by(&quot;start&quot;)) fresh =
+_unsent(&quot;overdue&quot;, [t.pk for t in tasks], today) tasks = [t for t in
+tasks if t.pk in fresh] if not tasks: return 0 lines, buttons = [&quot;❗
+&lt;b&gt;Просроченные работы&lt;/b&gt;&quot;], [] for t in tasks:
+lines.append(f&quot;&bull; до {(t.end or t.start):%d.%m} &mdash;
+{esc(t.title)}&quot;) buttons.append([(f&quot;✅ {_short(t.title, 20)}&quot;,
+f&quot;done:{t.pk}&quot;), (&quot;Пропустить&quot;, f&quot;skip:{t.pk}&quot;)])
+if notify(&quot;\n&quot;.join(lines), buttons, subject=&quot;Дачник:
+просроченные работы&quot;): _mark(&quot;overdue&quot;, fresh, today) return
+len(tasks) return 0 @shared_task def check_shortage() -&gt; int: today =
+timezone.localdate() if not _unsent(&quot;shortage&quot;, [0], today): return 0
+days = NotificationSettings.get().shortage_horizon_days items = [r for r in
+_demand(today + timedelta(days=days)) if r[&quot;to_buy&quot;] &gt; 0] if not
+items: return 0 lines = [f&quot;🛒 &lt;b&gt;Список покупок на {days}
+дн.&lt;/b&gt;&quot;] total = 0 for r in items: cost = f&quot; (&asymp;
+{r[&#39;cost&#39;]:g} ₽)&quot; if r[&quot;cost&quot;] else &quot;&quot; total +=
+r[&quot;cost&quot;] or 0 lines.append(f&quot;&bull; {esc(r[&#39;name&#39;])}
+&mdash; {r[&#39;to_buy&#39;]:g} {esc(r[&#39;unit&#39;])}{cost}&quot;) if total:
+lines.append(f&quot;\nИтого &asymp; {total:g} ₽&quot;) if
+notify(&quot;\n&quot;.join(lines), subject=&quot;Дачник: список покупок&quot;):
+_mark(&quot;shortage&quot;, [0], today) return len(items) return 0 @shared_task
+def check_expiring() -&gt; int: today = timezone.localdate() if not
+_unsent(&quot;expiring&quot;, [0], today): return 0 limit = today +
+timedelta(days=30) latest = {} # последняя партия с указанным сроком по каждому
+препарату batches = (StockMovement.objects .filter(type=StockMovement.Type.IN,
+expires_at__isnull=False) .order_by(&quot;-date&quot;, &quot;-id&quot;)) for m
+in batches: latest.setdefault(m.preparation_id, m.expires_at) stock = {p.pk: p
+for p in Preparation.objects.with_stock()} rows = sorted((exp, stock[pk]) for
+pk, exp in latest.items() if exp &lt;= limit and pk in stock and stock[pk].stock
+&gt; 0) if not rows: return 0 lines = [&quot;⏳ &lt;b&gt;Истекает срок
+годности&lt;/b&gt;&quot;] for exp, p in rows: mark = &quot;❌ просрочен&quot; if
+exp &lt; today else &quot;до&quot; lines.append(f&quot;&bull; {esc(p.name)}
+&mdash; {mark} {exp:%d.%m.%Y} (остаток {p.stock:g} {esc(p.unit)})&quot;) if
+notify(&quot;\n&quot;.join(lines), subject=&quot;Дачник: сроки годности&quot;):
+_mark(&quot;expiring&quot;, [0], today) return len(rows) return 0<br />
+apps/notifications/admin.py<br />
+python<br />
+from django.conf import settings from django.contrib import admin, messages from
+unfold.admin import ModelAdmin from .channels import notify from .models import
+NotificationSettings, SentNotification @admin.register(NotificationSettings)
+class NotificationSettingsAdmin(ModelAdmin): list_display =
+(&quot;__str__&quot;, &quot;telegram_enabled&quot;,
+&quot;telegram_chat_id&quot;, &quot;email_enabled&quot;) readonly_fields =
+(&quot;telegram_chat_id&quot;, &quot;link_instruction&quot;) fields =
+(&quot;telegram_enabled&quot;, &quot;telegram_chat_id&quot;,
+&quot;link_instruction&quot;, &quot;email_enabled&quot;, &quot;email&quot;,
+&quot;shortage_horizon_days&quot;) actions = [&quot;send_test&quot;] def
+has_add_permission(self, request): return not
+NotificationSettings.objects.exists() def has_delete_permission(self, request,
+obj=None): return False def changelist_view(self, request, extra_context=None):
+NotificationSettings.get() # запись создаётся автоматически return
+super().changelist_view(request, extra_context)
+@admin.display(description=&quot;Привязка Telegram&quot;) def
+link_instruction(self, obj): if not settings.TELEGRAM_BOT_TOKEN: return
+&quot;Сначала задайте TELEGRAM_BOT_TOKEN в .env&quot; if obj.telegram_chat_id:
+return &quot;✅ Чат привязан. Чтобы привязать другой, перешлите боту код
+ниже.&quot; user = settings.TELEGRAM_BOT_USERNAME link =
+f&quot;https://t.me/{user}?start={obj.link_code}&quot; if user else &quot;&quot;
+return (f&quot;Откройте ссылку и нажмите Start: {link}&quot; if link else
+f&quot;Отправьте боту команду: /start {obj.link_code}&quot;)
+@admin.action(description=&quot;Отправить тестовое сообщение&quot;) def
+send_test(self, request, queryset): ok = notify(&quot;🌱 Тестовое сообщение от
+&laquo;Дачника&raquo;: уведомления работают.&quot;) if ok:
+self.message_user(request, &quot;Отправлено&quot;, messages.SUCCESS) else:
+self.message_user(request, &quot;Не доставлено: проверьте привязку чата, токен и
+логи&quot;, messages.ERROR) @admin.register(SentNotification) class
+SentNotificationAdmin(ModelAdmin): list_display = (&quot;kind&quot;,
+&quot;object_id&quot;, &quot;date&quot;, &quot;created_at&quot;) list_filter =
+(&quot;kind&quot;,) def has_add_permission(self, request): return False def
+has_change_permission(self, request, obj=None): return False<br />
+apps/notifications/management/commands/runbot.py<br />
+python<br />
+import hmac import logging import time from datetime import timedelta from html
+import escape as esc from django.conf import settings from
+django.core.management.base import BaseCommand, CommandError from django.db
+import close_old_connections from django.db.models import Q from django.utils
+import timezone from apps.inventory.api import _demand from
+apps.notifications.channels import send_telegram, tg_call from
+apps.notifications.models import NotificationSettings from apps.tasks.models
+import Task from apps.tasks.services import complete_task log =
+logging.getLogger(__name__) HELP = (&quot;🌱 &lt;b&gt;Дачник&lt;/b&gt;\n&quot;
+&quot;/today &mdash; работы на сегодня и просроченные\n&quot; &quot;/week
+&mdash; работы на 7 дней\n&quot; &quot;/shopping &mdash; список покупок на 30
+дней&quot;) def _task_buttons(tasks): return [[(f&quot;✅ {t.title[:24]}&quot;,
+f&quot;done:{t.pk}&quot;), (&quot;Пропустить&quot;, f&quot;skip:{t.pk}&quot;)]
+for t in tasks] def _send_tasks(chat_id, title, tasks): if not tasks: return
+send_telegram(chat_id, f&quot;{title}\nНичего нет 👍&quot;) lines = [title] +
+[f&quot;&bull; {t.start:%d.%m} &mdash; {esc(t.title)}&quot; for t in tasks]
+send_telegram(chat_id, &quot;\n&quot;.join(lines), _task_buttons(tasks[:10]))
+def cmd_today(chat_id): today = timezone.localdate() planned =
+Task.objects.filter(status=Task.Status.PLANNED) current =
+planned.filter(Q(start=today, end__isnull=True) | Q(start__lte=today,
+end__gte=today)) overdue = planned.filter(Q(end__lt=today) | Q(end__isnull=True,
+start__lt=today)) _send_tasks(chat_id, &quot;📅
+&lt;b&gt;Сегодня&lt;/b&gt;&quot;, list(current.order_by(&quot;start&quot;))) if
+overdue.exists(): _send_tasks(chat_id, &quot;❗
+&lt;b&gt;Просрочено&lt;/b&gt;&quot;,
+list(overdue.order_by(&quot;start&quot;)[:10])) def cmd_week(chat_id): today =
+timezone.localdate() tasks = Task.objects.filter(status=Task.Status.PLANNED,
+start__gte=today, start__lte=today +
+timedelta(days=7)).order_by(&quot;start&quot;) _send_tasks(chat_id, &quot;🗓
+&lt;b&gt;Ближайшие 7 дней&lt;/b&gt;&quot;, list(tasks)) def
+cmd_shopping(chat_id): items = [r for r in _demand(timezone.localdate() +
+timedelta(days=30)) if r[&quot;to_buy&quot;] &gt; 0] if not items: return
+send_telegram(chat_id, &quot;🛒 Всё необходимое есть в наличии ✅&quot;) lines =
+[&quot;🛒 &lt;b&gt;Список покупок на 30 дней&lt;/b&gt;&quot;] lines +=
+[f&quot;&bull; {esc(r[&#39;name&#39;])} &mdash; {r[&#39;to_buy&#39;]:g}
+{esc(r[&#39;unit&#39;])}&quot; for r in items] send_telegram(chat_id,
+&quot;\n&quot;.join(lines)) COMMANDS = {&quot;/today&quot;: cmd_today,
+&quot;/week&quot;: cmd_week, &quot;/shopping&quot;: cmd_shopping,
+&quot;/help&quot;: lambda chat_id: send_telegram(chat_id, HELP)} def
+on_message(msg): chat_id = msg[&quot;chat&quot;][&quot;id&quot;] text =
+(msg.get(&quot;text&quot;) or &quot;&quot;).strip() cfg =
+NotificationSettings.get() if text.startswith(&quot;/start&quot;): code =
+text.partition(&quot; &quot;)[2].strip() if code and hmac.compare_digest(code,
+cfg.link_code): cfg.telegram_chat_id = chat_id cfg.link_code =
+type(cfg)._meta.get_field(&quot;link_code&quot;).get_default() # код одноразовый
+cfg.save() return send_telegram(chat_id, &quot;✅ Чат привязан. Напоминания
+будут приходить сюда.\n\n&quot; + HELP) if chat_id == cfg.telegram_chat_id:
+return send_telegram(chat_id, HELP) return send_telegram(chat_id, &quot;Нет
+доступа. Откройте ссылку привязки из админки.&quot;) if chat_id !=
+cfg.telegram_chat_id: return send_telegram(chat_id, &quot;Нет доступа.&quot;)
+handler = COMMANDS.get(text.split(&quot;@&quot;)[0].lower()) if handler:
+handler(chat_id) else: send_telegram(chat_id, HELP) def on_callback(cb): chat_id
+= cb[&quot;message&quot;][&quot;chat&quot;][&quot;id&quot;] if chat_id !=
+NotificationSettings.get().telegram_chat_id: return
+tg_call(&quot;answerCallbackQuery&quot;, callback_query_id=cb[&quot;id&quot;],
+text=&quot;Нет доступа&quot;) action, _, raw = (cb.get(&quot;data&quot;) or
+&quot;&quot;).partition(&quot;:&quot;) try: pk = int(raw) if action ==
+&quot;done&quot;: task = complete_task(pk) result = f&quot;✅ Выполнено:
+{task.title}. Препараты списаны.&quot; elif action == &quot;skip&quot;: task =
+Task.objects.get(pk=pk) if task.status != Task.Status.PLANNED: raise
+ValueError(f&quot;&laquo;{task.title}&raquo;: работа уже не запланирована&quot;)
+task.status = Task.Status.SKIPPED task.save(update_fields=[&quot;status&quot;])
+result = f&quot;Пропущено: {task.title}&quot; else: raise
+ValueError(&quot;Неизвестное действие&quot;) except Task.DoesNotExist: result =
+&quot;Работа не найдена (возможно, удалена)&quot; except ValueError as e: result
+= str(e) tg_call(&quot;answerCallbackQuery&quot;,
+callback_query_id=cb[&quot;id&quot;], text=result[:190]) send_telegram(chat_id,
+esc(result)) # убираем кнопки этой работы из исходного сообщения rows =
+cb[&quot;message&quot;].get(&quot;reply_markup&quot;,
+{}).get(&quot;inline_keyboard&quot;, []) left = [r for r in rows if not
+any(b[&quot;callback_data&quot;].endswith(f&quot;:{raw}&quot;) for b in r)] try:
+tg_call(&quot;editMessageReplyMarkup&quot;, chat_id=chat_id,
+message_id=cb[&quot;message&quot;][&quot;message_id&quot;],
+reply_markup={&quot;inline_keyboard&quot;: left}) except Exception: pass class
+Command(BaseCommand): help = &quot;Telegram-бот (long polling)&quot; def
+handle(self, *args, **options): if not settings.TELEGRAM_BOT_TOKEN: raise
+CommandError(&quot;TELEGRAM_BOT_TOKEN не задан&quot;)
+tg_call(&quot;deleteWebhook&quot;) self.stdout.write(&quot;Бот запущен&quot;)
+offset = None while True: close_old_connections() try: updates =
+tg_call(&quot;getUpdates&quot;, offset=offset, timeout=50,
+allowed_updates=[&quot;message&quot;, &quot;callback_query&quot;]) except
+Exception as e: log.warning(&quot;getUpdates: %s&quot;, e) time.sleep(5)
+continue for u in updates: offset = u[&quot;update_id&quot;] + 1 try: if
+&quot;message&quot; in u: on_message(u[&quot;message&quot;]) elif
+&quot;callback_query&quot; in u: on_callback(u[&quot;callback_query&quot;])
+except Exception: log.exception(&quot;Ошибка обработки обновления&quot;)<br />
+apps/notifications/management/commands/send_reminders.py<br />
+Ручной запуск для проверки, без Celery и Redis:<br />
+python<br />
+from django.core.management.base import BaseCommand from apps.notifications
+import tasks class Command(BaseCommand): help = &quot;Запустить напоминание
+вручную: upcoming | overdue | shortage | expiring&quot; def add_arguments(self,
+parser): parser.add_argument(&quot;kind&quot;, choices=[&quot;upcoming&quot;,
+&quot;overdue&quot;, &quot;shortage&quot;, &quot;expiring&quot;]) def
+handle(self, *args, **options): func = {&quot;upcoming&quot;:
+tasks.remind_upcoming, &quot;overdue&quot;: tasks.remind_overdue,
+&quot;shortage&quot;: tasks.check_shortage, &quot;expiring&quot;:
+tasks.check_expiring}[options[&quot;kind&quot;]]
+self.stdout.write(f&quot;Отправлено позиций: {func()}&quot;)<br />
+<h2>Шаг 4. Бот в Telegram</h2>
+В Telegram откройте @BotFather, отправьте /newbot, задайте имя и username (он
+должен оканчиваться на bot).<br />
+BotFather выдаст токен вида 123456:ABC.... Это секрет: он не должен попасть в
+git.<br />
+Добавьте в локальный D:\DJDacha\.env:ini<br />
+TELEGRAM_BOT_TOKEN=123456:ABC... TELEGRAM_BOT_USERNAME=имя_вашего_бота<br />
+<br />
+В .env.example добавьте те же ключи с пустыми значениями, чтобы не забыть про
+них на сервере.<br />
+<h2>Шаг 5. Миграции и локальная проверка</h2>
+powershell<br />
+cd D:\DJDacha\backend python manage.py makemigrations notifications python
+manage.py migrate python manage.py runserver<br />
+В админке откройте Уведомления &rarr; Настройки уведомлений. Откройте запись.
+Там будет ссылка привязки https://t.me/&lt;бот&gt;?start=&lt;код&gt;.<br />
+Перейдите по ссылке и нажмите Start. Для этого в втором терминале запустите
+бота:powershell<br />
+cd D:\DJDacha\backend .venv\Scripts\activate python manage.py runbot<br />
+Бот ответит &laquo;✅ Чат привязан&raquo;.<br />
+В списке настроек выделите запись и выберите действие &laquo;Отправить тестовое
+сообщение&raquo;. Сообщение придёт в Telegram.<br />
+Проверьте сводки без Celery:powershell<br />
+python manage.py send_reminders upcoming python manage.py send_reminders overdue
+python manage.py send_reminders shortage python manage.py send_reminders
+expiring<br />
+Если в базе нет подходящих работ, сообщений не будет. Для проверки создайте
+работу на завтра со статусом &laquo;Запланировано&raquo; (напоминание за 1
+день), а для просрочки работу со сроком вчера.<br />
+Нажмите в сообщении &laquo;✅ Выполнено&raquo;. Работа должна стать выполненной,
+а в журнале склада появится расход.<br />
+Повторный запуск send_reminders upcoming в тот же день ничего не пришлёт, это
+защита от дублей. Чтобы повторить проверку, удалите записи в разделе
+&laquo;Отправленные уведомления&raquo;.<br />
+<h2>Шаг 6. Сервисы Docker</h2>
+В docker-compose.yml добавьте в блок services: три сервиса (после web):<br />
+yaml<br />
+celery: build: ./backend restart: unless-stopped user:
+&quot;${APP_UID}:${APP_GID}&quot; command: celery -A config worker -l info -c 2
+env_file: .env depends_on: db: condition: service_healthy redis: condition:
+service_started beat: build: ./backend restart: unless-stopped user:
+&quot;${APP_UID}:${APP_GID}&quot; command: celery -A config beat -l info
+--schedule /tmp/celerybeat-schedule env_file: .env depends_on: - redis bot:
+build: ./backend restart: unless-stopped user: &quot;${APP_UID}:${APP_GID}&quot;
+command: python manage.py runbot env_file: .env depends_on: db: condition:
+service_healthy<br />
+Если у вас остались закомментированные celery и beat из прошлого шаблона,
+удалите их.<br />
+<h2>Шаг 7. Деплой</h2>
+На сервере в ~/app/.env добавьте токен и username бота:<br />
+nano ~/app/.env<br />
+ini<br />
+TELEGRAM_BOT_TOKEN=123456:ABC... TELEGRAM_BOT_USERNAME=имя_вашего_бота<br />
+Затем с компьютера:<br />
+powershell<br />
+cd D:\DJDacha git add . git commit -m &quot;Stage 3: notifications (Celery,
+Telegram bot)&quot; git push ssh dachnikapp@46.161.48.144
+&quot;~/app/deploy.sh&quot;<br />
+Проверьте сервисы на сервере:<br />
+bash<br />
+cd ~/app docker compose ps # web, db, redis, celery, beat, bot &mdash; все
+running docker compose logs bot --tail 20 # &laquo;Бот запущен&raquo; docker
+compose logs beat --tail 20 # &laquo;beat: Starting...&raquo; docker compose
+logs celery --tail 20 # &laquo;ready.&raquo;<br />
+Откройте https://dachnikapp.ru/admin/, затем Настройки уведомлений. Привяжите
+чат по ссылке (код привязки на сервере свой) и отправьте тестовое сообщение.<br />
+Одновременно запущенные боты. Один токен не может обслуживать два экземпляра
+бота: Telegram вернёт ошибку Conflict: terminated by other getUpdates. Когда бот
+работает на сервере, останавливайте локальный runbot. Для локальных тестов можно
+создать второго бота у BotFather и использовать его токен в локальном .env.<br />
+Проверить расписание на сервере без ожидания:<br />
+docker compose exec -T web python manage.py send_reminders upcoming<br />
+<h2>Что стоит знать</h2>
+Telegram недоступен с сервера. Если в логах бота повторяются Max retries
+exceeded или таймауты, проверьте доступ: docker compose exec web python -c
+&quot;import requests; print(requests.get(&#39;https://api.telegram.org&#39;,
+timeout=10).status_code)&quot;. Если не отвечает, сначала systemctl restart
+docker под root (Hestia сбрасывает правила файрвола Docker). Если не помогло,
+нужен прокси через TELEGRAM_PROXY.<br />
+Сводка срока годности приблизительная. Остатки учитываются суммарно, без
+привязки к партиям. Поэтому проверяется последняя купленная партия с указанным
+сроком, и напоминание приходит, только если препарат в наличии.<br />
+Нехватка в списке покупок и &laquo;Предстоящие работы&raquo;. В списке покупок
+учитывается неснижаемый остаток и суммарный расход, а в сводке работ каждая
+работа проверяется отдельно, как и в календаре.<br />
+Перенос работы. Напоминание считается от текущей даты начала. После переноса на
+другую дату сообщение придёт по новой дате, а дубли исключены защитой по
+дате.<br />
+Если бот молчит после перезагрузки сервера. Проверьте docker compose ps и при
+необходимости выполните systemctl restart docker под root, а затем docker
+compose up -d.<br />
+Токен. Если токен попал в чат, репозиторий или лог, перевыпустите его у
+BotFather командой /revoke и обновите .env.<br />
+Email. Включите его в настройках уведомлений и задайте EMAIL_HOST,
+EMAIL_HOST_USER, EMAIL_HOST_PASSWORD и
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend в .env. По умолчанию
+письма выводятся в консоль и никуда не уходят. Почтой Hestia на этом же сервере
+можно воспользоваться, но письма с неё чаще попадают в спам. Лучше использовать
+SMTP внешнего сервиса.<br />
+<h2>Дальше</h2>
+Остались три крупных блока:<br />
+JWT-авторизация и CORS: фундамент для Quasar-фронтенда и мобильного
+приложения.<br />
+Quasar-фронтенд (PWA): календарь, склад, база знаний, настройки. Web Push
+добавляется на этом этапе.<br />
+Погода (Open-Meteo): предупреждения &laquo;завтра дождь, обработку лучше
+перенести&raquo; в те же уведомления.<br />
+С чего начнём?

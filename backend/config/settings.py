@@ -27,11 +27,15 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'config',
+    'corsheaders',
+    'ninja_extra',
+    'ninja_jwt',
     "apps.garden",
     "apps.inventory",
     "apps.tasks",
     "apps.knowledge",
     "apps.notifications",
+
 ]
 
 UNFOLD = {
@@ -40,6 +44,7 @@ UNFOLD = {
 }
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -140,3 +145,14 @@ CELERY_BEAT_SCHEDULE = {
     "expiring-stock": {"task": "apps.notifications.tasks.check_expiring",
                        "schedule": crontab(minute=0, hour=9, day_of_month=1)},
 }
+# ---------- JWT и CORS ----------
+from datetime import timedelta  # noqa: E402
+
+NINJA_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
+}
+
+# На сервере список пустой (фронтенд на том же домене).
+# Локально: http://localhost:9000. Для Capacitor позже: https://localhost,capacitor://localhost
+CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
