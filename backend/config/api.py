@@ -4,7 +4,7 @@ from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.controller import NinjaJWTDefaultController
 
 # Принимаются оба способа: сессия (админка, страница календаря) и JWT (Quasar, мобильное приложение)
-api = NinjaExtraAPI(title="Dachnik API", version="0.4", auth=[django_auth, JWTAuth()])
+api = NinjaExtraAPI(title="Dachnik API", version="0.4", auth=[JWTAuth(), django_auth])
 api.register_controllers(NinjaJWTDefaultController)   # /api/token/pair, /refresh, /verify
 
 
