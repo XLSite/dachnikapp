@@ -69,11 +69,11 @@
 
       <div v-if="p.description" class="q-mt-md">
         <b>Описание</b>
-        <div style="white-space: pre-line">{{ p.description }}</div>
+        <div class="html-content" v-html="renderHtml(p.description)" />
       </div>
       <div v-if="p.usage" class="q-mt-md">
         <b>Применение и дозировка</b>
-        <div style="white-space: pre-line">{{ p.usage }}</div>
+        <div class="html-content" v-html="renderHtml(p.usage)" />
       </div>
 
       <div v-if="p.crop_types.length" class="q-mt-md">
@@ -155,6 +155,7 @@ import { useRoute } from "vue-router";
 import { useQuasar } from "quasar";
 import { api, errText } from "../api";
 import { mediaUrl, ru } from "../utils";
+import { renderHtml } from "../html";
 
 const $q = useQuasar();
 const route = useRoute();

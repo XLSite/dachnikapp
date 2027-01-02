@@ -49,8 +49,8 @@
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useQuasar } from "quasar";
-import DOMPurify from "dompurify";
 import { api, errText } from "../api";
+import { renderHtml } from "../html";
 
 const $q = useQuasar();
 const route = useRoute();
@@ -64,7 +64,7 @@ const LABELS = {
   tasks: "Работы",
 };
 
-const html = computed(() => DOMPurify.sanitize(a.value?.body || ""));
+const html = computed(() => renderHtml(a.value?.body || ""));
 const linkGroups = computed(() =>
   !a.value
     ? []

@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin
+from django.db import models
+from unfold.contrib.forms.widgets import WysiwygWidget
 
 from apps.knowledge.mixins import LinkedArticlesMixin
 from .models import CropType, Disease, Pest, Plant, Plot
@@ -18,6 +20,7 @@ def thumbnail(image, size=48):
 class PlotAdmin(ModelAdmin):
     search_fields = ("name",)
     list_display = ("name", "description")
+    formfield_overrides = {models.TextField: {"widget": WysiwygWidget}}
 
 
 @admin.register(CropType)
@@ -27,6 +30,7 @@ class CropTypeAdmin(LinkedArticlesMixin, ModelAdmin):
     list_filter = ("category",)
     search_fields = ("name",)
     readonly_fields = ("linked_articles",)
+    formfield_overrides = {models.TextField: {"widget": WysiwygWidget}}
 
     @admin.display(description="")
     def preview(self, obj):
@@ -42,6 +46,7 @@ class PlantAdmin(ModelAdmin):
     autocomplete_fields = ("crop_type", "plot")
     date_hierarchy = "planted_at"
     list_select_related = ("crop_type", "plot")
+    formfield_overrides = {models.TextField: {"widget": WysiwygWidget}}
 
     @admin.display(description="")
     def preview(self, obj):
@@ -52,6 +57,7 @@ class ThreatAdmin(LinkedArticlesMixin, ModelAdmin):
     search_fields = ("name", "latin_name")
     filter_horizontal = ("crop_types",)
     readonly_fields = ("linked_articles",)
+    formfield_overrides = {models.TextField: {"widget": WysiwygWidget}}
 
     @admin.display(description="")
     def preview(self, obj):

@@ -152,17 +152,23 @@
               fit="contain"
               class="q-mb-sm"
             />
-            <div v-if="x.description" style="white-space: pre-line">
-              {{ x.description }}
-            </div>
+            <div
+              v-if="x.description"
+              class="html-content"
+              v-html="renderHtml(x.description)"
+            />
             <div v-if="x.symptoms" class="q-mt-sm">
               <b>Признаки:</b>
-              <div style="white-space: pre-line">{{ x.symptoms }}</div>
+              <div class="html-content" v-html="renderHtml(x.symptoms)" />
             </div>
             <div v-if="x.control_methods" class="q-mt-sm">
               <b>Меры борьбы:</b>
-              <div style="white-space: pre-line">{{ x.control_methods }}</div>
+              <div
+                class="html-content"
+                v-html="renderHtml(x.control_methods)"
+              />
             </div>
+
             <div v-if="x.crop_types.length" class="q-mt-sm">
               <q-chip
                 v-for="c in x.crop_types"
@@ -190,6 +196,7 @@ import { useRouter } from "vue-router";
 import { useQuasar } from "quasar";
 import { api, errText } from "../api";
 import { mediaUrl, ru } from "../utils";
+import { renderHtml } from "../html";
 
 const $q = useQuasar();
 const router = useRouter();

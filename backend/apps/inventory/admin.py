@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
+from django.db import models
+from unfold.contrib.forms.widgets import WysiwygWidget
 
 from apps.knowledge.mixins import LinkedArticlesMixin
 from .models import Preparation, StockMovement
@@ -29,6 +31,7 @@ class PreparationAdmin(LinkedArticlesMixin, ModelAdmin):
         ("Склад", {"fields": ("unit", "min_stock")}),
         ("База знаний", {"fields": ("linked_articles",)}),
     )
+    formfield_overrides = {models.TextField: {"widget": WysiwygWidget}}
 
     def get_queryset(self, request):
         return super().get_queryset(request).with_stock()
