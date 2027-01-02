@@ -1,6 +1,8 @@
 import axios from "axios";
 
-const BASE = "/api";
+const IS_APP = !!window.Capacitor;
+const BASE = IS_APP ? "https://dachnikapp.ru/api" : "/api";
+export const API_ORIGIN = IS_APP ? "https://dachnikapp.ru" : "";
 export const api = axios.create({ baseURL: BASE });
 
 export function logout() {

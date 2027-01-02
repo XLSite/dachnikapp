@@ -16,7 +16,7 @@
     <template v-else>
       <q-img
         v-if="p.photo"
-        :src="p.photo"
+        :src="mediaUrl(p.photo)"
         style="width: 100%; max-height: 340px; border-radius: 12px"
         fit="cover"
         class="q-mb-md"
@@ -100,7 +100,7 @@ import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useQuasar } from "quasar";
 import { api, errText } from "../api";
-import { ru } from "../utils";
+import { mediaUrl, ru } from "../utils";
 
 const $q = useQuasar();
 const route = useRoute();

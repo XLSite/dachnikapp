@@ -1,51 +1,72 @@
 <template>
   <q-page padding>
-    <div class="row items-center q-mb-sm">
-      <div class="text-h6 col">Склад</div>
-      <q-btn color="green-8" icon="add" label="Приход" @click="openAdd()" />
+    <div class="page">
+      <div class="row items-center q-mb-md">
+        <div class="page-title col">Склад</div>
+        <q-btn
+          color="primary"
+          icon="add"
+          label="Приход"
+          no-caps
+          unelevated
+          @click="openAdd()"
+        />
+      </div>
+
+      <q-input
+        v-model="filter"
+        dense
+        outlined
+        clearable
+        placeholder="Поиск препарата"
+        class="q-mb-md"
+      >
+        <template #prepend><q-icon name="search" /></template>
+      </q-input>
+
+      <div class="card">
+        <q-list separator>
+          <q-item
+            v-for="p in filtered"
+            :key="p.id"
+            clickable
+            :to="`/inventory/${p.id}`"
+          >
+            <q-item-section>
+              <q-item-label class="text-weight-medium">{{
+                p.name
+              }}</q-item-label>
+              <q-item-label caption>
+                {{ p.kind
+                }}<span v-if="p.waiting_days">
+                  · ожидание {{ p.waiting_days }} дн.</span
+                >
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <q-badge :color="p.is_low ? 'orange' : 'green'" rounded>
+                {{ p.stock }} {{ p.unit }}
+              </q-badge>
+              <q-item-label caption v-if="p.min_stock"
+                >мин. {{ p.min_stock }}</q-item-label
+              >
+            </q-item-section>
+            <q-item-section side>
+              <q-btn round flat dense icon="add" @click.stop="openAdd(p.id)">
+                <q-tooltip>Добавить приход</q-tooltip>
+              </q-btn>
+            </q-item-section>
+          </q-item>
+          <q-item v-if="!filtered.length">
+            <q-item-section class="text-grey">Ничего не найдено</q-item-section>
+          </q-item>
+        </q-list>
+      </div>
     </div>
 
-    <q-input
-      v-model="filter"
-      dense
-      outlined
-      placeholder="Поиск препарата"
-      class="q-mb-sm"
-    />
-
-    <q-list bordered separator>
-      <q-item
-        v-for="p in filtered"
-        :key="p.id"
-        clickable
-        :to="`/inventory/${p.id}`"
-      >
-        <q-item-section>
-          <q-item-label>{{ p.name }}</q-item-label>
-          <q-item-label caption>
-            {{ p.kind
-            }}<span v-if="p.waiting_days">
-              · ожидание {{ p.waiting_days }} дн.</span
-            >
-          </q-item-label>
-        </q-item-section>
-        <q-item-section side>
-          <q-badge :color="p.is_low ? 'orange' : 'green'">
-            {{ p.stock }} {{ p.unit }}
-          </q-badge>
-          <q-item-label caption v-if="p.min_stock"
-            >мин. {{ p.min_stock }}</q-item-label
-          >
-        </q-item-section>
-        <q-item-section side>
-          <q-btn round flat dense icon="add" @click.stop="openAdd(p.id)" />
-        </q-item-section>
-      </q-item>
-    </q-list>
-
     <q-dialog v-model="addOpen">
-      <q-card style="width: 420px; max-width: 96vw">
-        <q-card-section class="text-h6">Движение по складу</q-card-section>
+      <q-card style="width: 420px; max-width: 96vw" class="card">
+        <q-card-section class="page-title">Движение по складу</q-card-section>
         <q-form @submit="save">
           <q-card-section class="q-gutter-sm">
             <q-select
@@ -109,12 +130,14 @@
             />
           </q-card-section>
           <q-card-actions align="right">
-            <q-btn flat label="Отмена" v-close-popup />
+            <q-btn flat label="Отмена" v-close-popup no-caps />
             <q-btn
               type="submit"
-              color="green-8"
+              color="primary"
               label="Сохранить"
               :loading="saving"
+              no-caps
+              unelevated
             />
           </q-card-actions>
         </q-form>

@@ -10,3 +10,7 @@ export function inDays(n) {
   d.setDate(d.getDate() + n);
   return ymd(d);
 }
+import { API_ORIGIN } from "./api";
+
+export const mediaUrl = (u) =>
+  !u ? null : u.startsWith("http") ? u : API_ORIGIN + u;

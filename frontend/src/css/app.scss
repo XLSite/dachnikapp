@@ -1,1 +1,54 @@
 // app global css
+// Общая тема
+body {
+  background: #f4f6f4;
+  color: #1f2937;
+}
+
+.page {
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.app-header {
+  background: linear-gradient(135deg, #2e7d32, #43a047);
+}
+.app-logo {
+  margin-right: 4px;
+}
+
+.app-drawer {
+  background: #ffffff;
+}
+.app-menu-active {
+  background: #e8f5e9;
+  color: #2e7d32;
+  font-weight: 600;
+}
+
+// Карточки
+.card {
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+// Заголовки разделов
+.page-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+// Списки внутри карточек
+.card .q-list {
+  border-radius: 14px;
+}
+
+// Таблица растений: шапка на месте при прокрутке
+.q-markup-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f1f5f1;
+}

@@ -1,7 +1,7 @@
 <template>
   <q-page padding>
     <div class="row items-center q-mb-sm">
-      <div class="text-h6 col">Календарь работ</div>
+      <div class="page-title col">Календарь работ</div>
       <q-btn
         flat
         color="green-8"

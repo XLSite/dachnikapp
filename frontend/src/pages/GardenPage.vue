@@ -94,7 +94,7 @@
       <q-item v-for="c in filtered" :key="c.id">
         <q-item-section avatar v-if="c.image">
           <q-img
-            :src="c.image"
+            :src="mediaUrl(c.image)"
             style="width: 48px; height: 48px; border-radius: 8px"
             fit="cover"
           />
@@ -147,7 +147,7 @@
           <q-card-section class="q-pt-none">
             <q-img
               v-if="x.image"
-              :src="x.image"
+              :src="mediaUrl(x.image)"
               style="max-height: 180px; border-radius: 8px"
               fit="contain"
               class="q-mb-sm"
@@ -189,7 +189,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useQuasar } from "quasar";
 import { api, errText } from "../api";
-import { ru } from "../utils";
+import { mediaUrl, ru } from "../utils";
 
 const $q = useQuasar();
 const router = useRouter();

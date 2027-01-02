@@ -17,7 +17,7 @@
       <div class="row items-center q-gutter-md no-wrap">
         <q-img
           v-if="p.image"
-          :src="p.image"
+          :src="mediaUrl(p.image)"
           style="width: 96px; height: 96px; border-radius: 10px"
           fit="cover"
         />
@@ -154,7 +154,7 @@ import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useQuasar } from "quasar";
 import { api, errText } from "../api";
-import { ru } from "../utils";
+import { mediaUrl, ru } from "../utils";
 
 const $q = useQuasar();
 const route = useRoute();
